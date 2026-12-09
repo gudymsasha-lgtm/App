@@ -63,6 +63,10 @@ class TvController extends ChangeNotifier {
   /// Немає зв'язку з сервером.
   bool offline = false;
 
+  /// На цьому пристрої не працює системний WebView, тож відео не зіграє.
+  /// Замовлення тоді одразу пропускаємо з поверненням Джинбаксів.
+  bool videoUnsupported = false;
+
   /// Текст критичної помилки (наприклад, вимкнено анонімний вхід).
   String? fatal;
 
@@ -203,11 +207,19 @@ class TvController extends ChangeNotifier {
     }
   }
 
+  /// WebView на пристрої не запускається: пропускаємо трек і всі наступні
+  /// одразу, без 25-секундного очікування, а на екрані показуємо причину.
+  Future<void> onUnsupported() async {
+    videoUnsupported = true;
+    await onFailed('webview_missing');
+  }
+
   /// Трек доіграв до кінця.
   Future<void> onEnded() async {
     final item = now;
     if (item == null) return;
     now = null;
+    videoUnsupported = false; // раз відео дограло, WebView працює
     _notify();
     try {
       await _c.rpc('tv_finish', params: {'p_item_id': item.itemId});

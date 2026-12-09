@@ -24,6 +24,9 @@ class TvScreen extends StatelessWidget {
               Positioned.fill(child: _body(context, c)),
               if (c.offline && c.fatal == null)
                 const Positioned(top: 0, left: 0, right: 0, child: _OfflineBanner()),
+              if (c.videoUnsupported && c.fatal == null)
+                const Positioned(
+                    top: 0, left: 0, right: 0, child: _NoVideoBanner()),
             ],
           ),
         );
@@ -60,6 +63,34 @@ class _OfflineBanner extends StatelessWidget {
           SizedBox(width: 12),
           Text('Немає зв\'язку. Замовлення тимчасово недоступні.',
               style: TextStyle(color: Colors.white, fontSize: 22)),
+        ],
+      ),
+    );
+  }
+}
+
+/// На пристрої не працює системний WebView, тому відео не відтворюється.
+class _NoVideoBanner extends StatelessWidget {
+  const _NoVideoBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.orange.shade900,
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 48),
+      child: const Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.videocam_off, color: Colors.white),
+          SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              'На цьому пристрої не працює відтворення відео (немає системного WebView). '
+              'Замовлення пропускаються, Джинбакси повертаються гостям.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white, fontSize: 22),
+            ),
+          ),
         ],
       ),
     );
@@ -186,6 +217,7 @@ class _Playing extends StatelessWidget {
                     track: now,
                     onEnded: c.onEnded,
                     onFailed: c.onFailed,
+                    onUnsupported: c.onUnsupported,
                   ),
                 ),
               ),

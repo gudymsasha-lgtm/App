@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
@@ -8,7 +9,8 @@ import '../config.dart';
 import '../tv_controller.dart';
 
 /// Грає одне відео YouTube через звичайний WebView і YouTube IFrame API.
-/// Повідомляє, коли відео закінчилось або не зіграло.
+/// Повідомляє, коли відео закінчилось, не зіграло або коли на пристрої
+/// взагалі немає робочого системного WebView.
 /// Для кожного треку створюється новий екземпляр (див. key у TvScreen).
 class PlayerPane extends StatefulWidget {
   const PlayerPane({
@@ -16,11 +18,15 @@ class PlayerPane extends StatefulWidget {
     required this.track,
     required this.onEnded,
     required this.onFailed,
+    required this.onUnsupported,
   });
 
   final NowPlaying track;
   final VoidCallback onEnded;
   final void Function(String reason) onFailed;
+
+  /// Android не зміг запустити WebView (немає або вимкнено системний WebView).
+  final VoidCallback onUnsupported;
 
   @override
   State<PlayerPane> createState() => _PlayerPaneState();
@@ -31,7 +37,6 @@ class _PlayerPaneState extends State<PlayerPane> {
   Timer? _startWatchdog;
   bool _started = false;
   bool _done = false;
-  final List<String> _log = ['плеєр v5: старт…'];
 
   String _html(String id) => '''
 <!DOCTYPE html><html><head>
@@ -84,43 +89,37 @@ function onYouTubeIframeAPIReady(){
   void initState() {
     super.initState();
 
-    _web = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(Colors.black)
-      ..addJavaScriptChannel('Gin',
-          onMessageReceived: (m) => _onMessage(m.message))
-      ..setNavigationDelegate(NavigationDelegate(
-        onPageFinished: (_) => _note('сторінка завантажена'),
-        onWebResourceError: (e) => _note('веб-помилка: ${e.description}'),
-      ));
-
-    final platform = _web.platform;
-    if (platform is AndroidWebViewController) {
-      platform.setMediaPlaybackRequiresUserGesture(false);
-      platform.setOnConsoleMessage((m) {
-        final t = m.message;
-        _note('консоль: ${t.length > 90 ? t.substring(0, 90) : t}');
-      });
-    }
-    _web.loadHtmlString(_html(widget.track.youtubeId),
-        baseUrl: 'https://www.youtube-nocookie.com');
-
     // якщо відео так і не почало грати, не тримаємо чергу
     _startWatchdog = Timer(AppConfig.startTimeout, () {
       if (!_started) _finish(() => widget.onFailed('start_timeout'));
     });
+
+    _web = WebViewController();
+    _setUp();
   }
 
-  void _note(String text) {
-    if (!mounted) return;
-    setState(() {
-      _log.add(text);
-      if (_log.length > 10) _log.removeAt(0);
-    });
+  /// Налаштовує WebView і вантажить плеєр. Якщо Android не може створити
+  /// WebView (наприклад, системний WebView відсутній чи вимкнений для
+  /// якогось користувача прошивки), кожен виклик падає з PlatformException.
+  Future<void> _setUp() async {
+    try {
+      await _web.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await _web.setBackgroundColor(Colors.black);
+      await _web.addJavaScriptChannel('Gin',
+          onMessageReceived: (m) => _onMessage(m.message));
+      final platform = _web.platform;
+      if (platform is AndroidWebViewController) {
+        await platform.setMediaPlaybackRequiresUserGesture(false);
+      }
+      await _web.loadHtmlString(_html(widget.track.youtubeId),
+          baseUrl: 'https://www.youtube-nocookie.com');
+    } on PlatformException catch (e) {
+      debugPrint('WebView недоступний: $e');
+      _finish(widget.onUnsupported);
+    }
   }
 
   void _onMessage(String m) {
-    _note(m);
     if (_done) return;
     if (m.startsWith('err:')) {
       _finish(() => widget.onFailed('video_unavailable'));
@@ -148,25 +147,11 @@ function onYouTubeIframeAPIReady(){
   Widget build(BuildContext context) {
     return AspectRatio(
       aspectRatio: 16 / 9,
-      child: Stack(
-        alignment: Alignment.bottomLeft,
-        children: [
-          WebViewWidget.fromPlatformCreationParams(
-            params: AndroidWebViewWidgetCreationParams(
-              controller: _web.platform,
-              displayWithHybridComposition: true,
-            ),
-          ),
-          // тимчасова діагностика: що відбувається всередині плеєра
-          IgnorePointer(
-            child: Container(
-              color: Colors.black54,
-              padding: const EdgeInsets.all(6),
-              child: Text(_log.join('\n'),
-                  style: const TextStyle(fontSize: 13, color: Colors.amber)),
-            ),
-          ),
-        ],
+      child: WebViewWidget.fromPlatformCreationParams(
+        params: AndroidWebViewWidgetCreationParams(
+          controller: _web.platform,
+          displayWithHybridComposition: true,
+        ),
       ),
     );
   }
