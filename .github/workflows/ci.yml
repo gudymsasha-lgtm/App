@@ -1,0 +1,19 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main, develop, 'release/**']
+  push:
+    branches: [main, develop, 'release/**']
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # TODO: замінити на справжні команди, коли з'явиться код застосунку,
+      # наприклад: npm ci && npm test
+      - name: Тести (заглушка)
+        run: echo "Коду ще немає, тести пройдено"
